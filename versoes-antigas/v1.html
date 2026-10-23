@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Achado — buscador de obras de arte por tema</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Work+Sans:wght@400;500;600&display=swap');
+
+  :root{
+    --bg: #1f2a24;
+    --card: #f2ecdd;
+    --ink: #211d16;
+    --ink-soft: #55503f;
+    --gold: #b08d57;
+    --gold-light: #d8c093;
+    --red: #8a3a3a;
+    --line: rgba(242,236,221,0.14);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background: var(--bg);
+    background-image:
+      radial-gradient(circle at 20% 10%, rgba(255,255,255,0.03), transparent 40%),
+      radial-gradient(circle at 80% 90%, rgba(255,255,255,0.03), transparent 40%);
+    color: var(--card);
+    font-family: 'Work Sans', sans-serif;
+    min-height: 100vh;
+    padding: 48px 24px 80px;
+  }
+  .wrap{max-width: 1040px; margin: 0 auto;}
+
+  header{margin-bottom: 40px;}
+  .eyebrow{ font-size: 13px; color: var(--gold-light); letter-spacing: 0.02em; margin: 0 0 10px; }
+  h1{
+    font-family: 'Fraunces', serif; font-weight: 500;
+    font-size: clamp(32px, 5vw, 48px); line-height: 1.1; margin: 0 0 14px; color: var(--card);
+  }
+  p.lede{ font-size: 16px; line-height: 1.6; color: rgba(242,236,221,0.72); max-width: 66ch; margin: 0; }
+
+  form{ display:flex; gap: 10px; margin: 32px 0 8px; }
+  input[type=text]{
+    flex:1; background: rgba(242,236,221,0.06); border: 1px solid var(--line); border-radius: 3px;
+    color: var(--card); font-family: 'Work Sans', sans-serif; font-size: 16px; padding: 14px 16px;
+  }
+  input[type=text]::placeholder{ color: rgba(242,236,221,0.4); }
+  input[type=text]:focus{ outline: none; border-color: var(--gold); }
+  button{
+    background: var(--gold); color: #211d16; border: none; border-radius: 3px; padding: 0 26px;
+    font-family: 'Work Sans', sans-serif; font-size: 15px; font-weight: 600; cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  button:hover{ background: var(--gold-light); }
+  button:disabled{ opacity: 0.5; cursor: default; }
+
+  .examples{ font-size: 13px; color: rgba(242,236,221,0.45); margin-bottom: 8px; }
+  .examples button{
+    all: unset; cursor:pointer; color: var(--gold-light); text-decoration: underline;
+    text-underline-offset: 3px; font-size: 13px; margin-right: 14px;
+  }
+  .examples button:hover{ color: var(--card); }
+
+  details.settings{ margin: 14px 0 6px; }
+  details.settings summary{
+    cursor:pointer; font-size: 12.5px; color: rgba(242,236,221,0.5); user-select:none;
+  }
+  details.settings summary:hover{ color: rgba(242,236,221,0.75); }
+  .settings-body{
+    display:flex; align-items:center; gap: 8px; margin-top: 10px; flex-wrap: wrap;
+    font-size: 12.5px; color: rgba(242,236,221,0.55);
+  }
+  .settings-body input[type=text]{
+    padding: 8px 10px; font-size: 13px; flex: 0 1 260px;
+  }
+
+  #status{ min-height: 24px; font-size: 14px; color: rgba(242,236,221,0.6); margin: 20px 0; }
+  #status.error{ color: #e0a5a5; }
+
+  .source-section{ border-top: 1px solid var(--line); padding-top: 18px; margin-top: 26px; }
+  .source-head{ display:flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+  .source-head h2{ font-family:'Fraunces', serif; font-weight: 500; font-size: 22px; margin:0; color: var(--card); }
+  .source-head .badge{
+    font-size: 11px; letter-spacing: 0.03em; text-transform: uppercase; color: var(--gold-light);
+    border: 1px solid var(--line); border-radius: 20px; padding: 3px 10px;
+  }
+  .source-head span.count{ font-size: 13px; color: rgba(242,236,221,0.5); }
+  .source-note{ font-size: 12.5px; color: rgba(242,236,221,0.4); margin: 4px 0 0; }
+  .source-empty{ font-size: 13.5px; color: rgba(242,236,221,0.4); margin-top: 14px; font-style: italic; }
+
+  .grid{ display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 22px; margin-top: 18px; }
+
+  .card{
+    background: var(--card); color: var(--ink); border-radius: 2px; overflow: hidden;
+    display:flex; flex-direction: column; box-shadow: 0 10px 24px rgba(0,0,0,0.28);
+  }
+  .card .frame{ background: #0f140f; aspect-ratio: 4/3; display:flex; align-items:center; justify-content:center; overflow: hidden; }
+  .card img{ width:100%; height:100%; object-fit: cover; display:block; }
+  .card .noimg{ color: rgba(242,236,221,0.3); font-size: 13px; font-family:'Fraunces',serif; font-style: italic; }
+  .card .body{ padding: 14px 16px 16px; display:flex; flex-direction:column; gap: 6px; flex:1; }
+  .card h3{ font-family:'Fraunces', serif; font-weight: 500; font-size: 16px; line-height:1.3; margin: 0; }
+  .card .meta{ font-size: 12.5px; color: var(--ink-soft); line-height: 1.5; }
+  .card .fame{
+    margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(33,29,22,0.12);
+    font-size: 11.5px; color: var(--gold); font-weight: 600; display:flex; align-items:center; gap: 6px;
+  }
+  .card a.link{ font-size: 12px; color: var(--red); text-decoration: none; margin-top: 2px; }
+  .card a.link:hover{ text-decoration: underline; }
+
+  footer{ margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 12.5px; color: rgba(242,236,221,0.4); line-height: 1.6; }
+  footer a{ color: rgba(242,236,221,0.6); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Achado — obras de arte por tema</p>
+    <h1>De que tema você quer ver a arte?</h1>
+    <p class="lede">Digite uma pessoa, um deus, um evento histórico ou qualquer tema — a ferramenta busca em três acervos abertos (Wikidata, The Metropolitan Museum of Art e Europeana) e mostra as obras encontradas, para você levar imagens de verdade para a sala de aula.</p>
+  </header>
+
+  <form id="searchForm">
+    <input type="text" id="query" placeholder="Ex: Hefesto, Napoleão, a Anunciação..." autocomplete="off">
+    <button type="submit" id="searchBtn">Buscar</button>
+  </form>
+  <div class="examples">
+    Tente:
+    <button type="button" data-ex="Hefesto">Hefesto</button>
+    <button type="button" data-ex="Joana d'Arc">Joana d'Arc</button>
+    <button type="button" data-ex="Revolução Francesa">Revolução Francesa</button>
+    <button type="button" data-ex="Medusa">Medusa</button>
+  </div>
+
+  <details class="settings">
+    <summary>Configurações de acervo (chave da Europeana)</summary>
+    <div class="settings-body">
+      <span>Chave da Europeana:</span>
+      <input type="text" id="europeanaKey" value="creasette">
+      <span>(chave pessoal — troque aqui se precisar rotacionar)</span>
+    </div>
+  </details>
+
+  <div id="status"></div>
+
+  <div id="sections"></div>
+
+  <footer>
+    Dados via <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a>, <a href="https://metmuseum.github.io" target="_blank" rel="noopener">The Metropolitan Museum of Art</a> e <a href="https://www.europeana.eu" target="_blank" rel="noopener">Europeana</a>. A "fama" mostrada na seção Wikidata é o número de edições da Wikipédia com um artigo sobre a obra — uma aproximação, não uma medida oficial de importância artística. A chave da Europeana usada aqui é uma chave pessoal de testes; para uso contínuo em maior escala, solicite uma chave de projeto.
+  </footer>
+</div>
+
+<script>
+const form = document.getElementById('searchForm');
+const input = document.getElementById('query');
+const btn = document.getElementById('searchBtn');
+const status = document.getElementById('status');
+const sections = document.getElementById('sections');
+const europeanaKeyInput = document.getElementById('europeanaKey');
+
+document.querySelectorAll('.examples button').forEach(b => {
+  b.addEventListener('click', () => {
+    input.value = b.dataset.ex;
+    form.requestSubmit();
+  });
+});
+
+function setStatus(msg, isError){
+  status.textContent = msg || '';
+  status.className = isError ? 'error' : '';
+}
+
+function el(tag, cls, text){
+  const e = document.createElement(tag);
+  if(cls) e.className = cls;
+  if(text !== undefined) e.textContent = text;
+  return e;
+}
+
+function makeCard({ title, imgUrl, metaParts, linkUrl, linkLabel, badgeText }){
+  const card = el('div', 'card');
+
+  const frame = el('div', 'frame');
+  if(imgUrl){
+    const img = document.createElement('img');
+    img.src = imgUrl;
+    img.loading = 'lazy';
+    img.alt = title || '';
+    frame.appendChild(img);
+  } else {
+    frame.appendChild(el('div', 'noimg', 'sem imagem disponível'));
+  }
+
+  const body = el('div', 'body');
+  body.appendChild(el('h3', null, title || 'Sem título'));
+
+  if(metaParts && metaParts.length){
+    body.appendChild(el('div', 'meta', metaParts.join(' — ')));
+  }
+  if(linkUrl){
+    const a = document.createElement('a');
+    a.className = 'link';
+    a.href = linkUrl;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = linkLabel || 'ver fonte';
+    body.appendChild(a);
+  }
+  if(badgeText){
+    body.appendChild(el('div', 'fame', badgeText));
+  }
+
+  card.appendChild(frame);
+  card.appendChild(body);
+  return card;
+}
+
+function createSection(id, titleText, badgeText){
+  const section = el('div', 'source-section');
+  section.id = id;
+  const head = el('div', 'source-head');
+  head.appendChild(el('h2', null, titleText));
+  const right = el('div', null);
+  right.style.display = 'flex';
+  right.style.gap = '10px';
+  right.style.alignItems = 'baseline';
+  const badge = el('span', 'badge', badgeText);
+  const count = el('span', 'count', 'buscando...');
+  count.id = id + '-count';
+  right.appendChild(badge);
+  right.appendChild(count);
+  head.appendChild(right);
+  section.appendChild(head);
+  const grid = el('div', 'grid');
+  grid.id = id + '-grid';
+  section.appendChild(grid);
+  sections.appendChild(section);
+  return section;
+}
+
+function finishSection(id, n, emptyMsg){
+  document.getElementById(id + '-count').textContent = n + (n === 1 ? ' obra' : ' obras');
+  if(n === 0){
+    document.getElementById(id + '-grid').style.display = 'none';
+    const grid = document.getElementById(id + '-grid');
+    const note = el('div', 'source-empty', emptyMsg);
+    grid.parentElement.appendChild(note);
+  }
+}
+
+// ---------- Wikidata ----------
+async function findWikidataEntity(term){
+  const url = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(term)}&language=pt&uselang=pt&format=json&origin=*&limit=5`;
+  const res = await fetch(url);
+  if(!res.ok) throw new Error('network');
+  const data = await res.json();
+  if(data.search && data.search.length) return data.search[0];
+  const urlEn = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(term)}&language=en&uselang=en&format=json&origin=*&limit=5`;
+  const resEn = await fetch(urlEn);
+  const dataEn = await resEn.json();
+  if(dataEn.search && dataEn.search.length) return dataEn.search[0];
+  return null;
+}
+
+async function fetchWikidataArtworks(qid){
+  const sparql = `
+    SELECT ?item ?itemLabel ?image ?creatorLabel ?inception ?sitelinks WHERE {
+      ?item wdt:P180 wd:${qid}.
+      ?item wdt:P31/wdt:P279* wd:Q838948.
+      OPTIONAL { ?item wdt:P18 ?image. }
+      OPTIONAL { ?item wdt:P170 ?creator. }
+      OPTIONAL { ?item wdt:P571 ?inception. }
+      ?item wikibase:sitelinks ?sitelinks.
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "pt,en". }
+    }
+    ORDER BY DESC(?sitelinks)
+    LIMIT 30
+  `;
+  const url = `https://query.wikidata.org/sparql?query=${encodeURIComponent(sparql)}&format=json`;
+  const res = await fetch(url, { headers: { 'Accept': 'application/sparql-results+json' } });
+  if(!res.ok) throw new Error('sparql');
+  const data = await res.json();
+  return data.results.bindings;
+}
+
+function yearFromISO(iso){
+  const yearNum = parseInt(iso.slice(0,4), 10);
+  if (yearNum < 0) return `${Math.abs(yearNum)} a.C.`;
+  return String(yearNum);
+}
+
+async function runWikidata(term){
+  const id = 'src-wikidata';
+  createSection(id, 'Wikidata', 'catálogo aberto');
+  try{
+    const entity = await findWikidataEntity(term);
+    if(!entity){
+      finishSection(id, 0, `Não encontramos nenhum item no Wikidata para "${term}".`);
+      return;
+    }
+    document.querySelector(`#${id} h2`).textContent = `Wikidata — obras que representam ${entity.label}`;
+    const rows = await fetchWikidataArtworks(entity.id);
+    const grid = document.getElementById(id + '-grid');
+    for(const row of rows){
+      const title = row.itemLabel ? row.itemLabel.value : 'Sem título';
+      const creator = row.creatorLabel ? row.creatorLabel.value : null;
+      const date = row.inception ? yearFromISO(row.inception.value) : null;
+      const sitelinks = row.sitelinks ? parseInt(row.sitelinks.value, 10) : 0;
+      const imgUrl = row.image ? row.image.value + '?width=400' : null;
+      const metaParts = [];
+      if(creator) metaParts.push(creator);
+      if(date) metaParts.push(date);
+      grid.appendChild(makeCard({
+        title, imgUrl, metaParts,
+        linkUrl: row.item.value, linkLabel: 'ver no Wikidata',
+        badgeText: `${sitelinks} ${sitelinks === 1 ? 'idioma cataloga esta obra' : 'idiomas catalogam esta obra'}`
+      }));
+    }
+    finishSection(id, rows.length, `Não encontramos obras catalogadas no Wikidata para "${entity.label}".`);
+  } catch(err){
+    finishSection(id, 0, 'Não foi possível consultar o Wikidata agora.');
+  }
+}
+
+// ---------- The Met ----------
+async function runMet(term){
+  const id = 'src-met';
+  createSection(id, 'The Metropolitan Museum of Art', 'Nova York — sem chave necessária');
+  try{
+    const searchUrl = `https://collectionapi.metmuseum.org/public/collection/v1.1/search?q=${encodeURIComponent(term)}&hasImages=true&limit=16`;
+    const res = await fetch(searchUrl);
+    if(!res.ok) throw new Error('met search');
+    const data = await res.json();
+    const ids = (data.objectIDs || []).slice(0, 16);
+    const grid = document.getElementById(id + '-grid');
+    let count = 0;
+    const objects = await Promise.all(ids.map(async oid => {
+      try{
+        const r = await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${oid}`);
+        if(!r.ok) return null;
+        return await r.json();
+      } catch(e){ return null; }
+    }));
+    for(const obj of objects){
+      if(!obj || !obj.primaryImageSmall) continue;
+      const metaParts = [];
+      if(obj.artistDisplayName) metaParts.push(obj.artistDisplayName);
+      if(obj.objectDate) metaParts.push(obj.objectDate);
+      grid.appendChild(makeCard({
+        title: obj.title,
+        imgUrl: obj.primaryImageSmall,
+        metaParts,
+        linkUrl: obj.objectURL,
+        linkLabel: 'ver no Met',
+        badgeText: obj.isPublicDomain ? 'domínio público' : (obj.department || null)
+      }));
+      count++;
+    }
+    finishSection(id, count, `Não encontramos obras com imagem no acervo do Met para "${term}".`);
+  } catch(err){
+    finishSection(id, 0, 'Não foi possível consultar o acervo do Met agora.');
+  }
+}
+
+// ---------- Europeana ----------
+async function runEuropeana(term){
+  const id = 'src-europeana';
+  createSection(id, 'Europeana', 'acervos europeus');
+  const key = (europeanaKeyInput.value || '').trim();
+  if(!key){
+    finishSection(id, 0, 'Nenhuma chave da Europeana configurada.');
+    return;
+  }
+  try{
+    const url = `https://api.europeana.eu/record/v2/search.json?wskey=${encodeURIComponent(key)}&query=${encodeURIComponent(term)}&qf=TYPE:IMAGE&reusability=open&rows=16&media=true`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if(data.success === false){
+      finishSection(id, 0, `A Europeana recusou a consulta (${data.error || 'verifique a chave'}).`);
+      return;
+    }
+    const items = data.items || [];
+    const grid = document.getElementById(id + '-grid');
+    let count = 0;
+    for(const item of items){
+      const imgUrl = item.edmPreview ? item.edmPreview[0] : null;
+      if(!imgUrl) continue;
+      const title = item.title ? item.title[0] : 'Sem título';
+      const metaParts = [];
+      if(item.dcCreator && item.dcCreator[0]) metaParts.push(item.dcCreator[0].replace(/^\[|\]$/g, ''));
+      if(item.year && item.year[0]) metaParts.push(item.year[0]);
+      grid.appendChild(makeCard({
+        title, imgUrl, metaParts,
+        linkUrl: item.guid, linkLabel: 'ver na Europeana',
+        badgeText: item.dataProvider ? item.dataProvider[0] : null
+      }));
+      count++;
+    }
+    finishSection(id, count, `Não encontramos imagens de licença aberta na Europeana para "${term}".`);
+  } catch(err){
+    finishSection(id, 0, 'Não foi possível consultar a Europeana agora.');
+  }
+}
+
+async function doSearch(term){
+  sections.innerHTML = '';
+  btn.disabled = true;
+  setStatus(`Buscando "${term}" nos três acervos...`, false);
+  await Promise.allSettled([
+    runWikidata(term),
+    runMet(term),
+    runEuropeana(term)
+  ]);
+  setStatus('', false);
+  btn.disabled = false;
+}
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const term = input.value.trim();
+  if(!term){
+    setStatus('Digite um tema para buscar.', true);
+    return;
+  }
+  doSearch(term);
+});
+</script>
+</body>
+</html>
