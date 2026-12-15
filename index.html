@@ -170,7 +170,7 @@
   <header>
     <p class="eyebrow">Achado — obras de arte por tema</p>
     <h1>De que tema você quer ver a arte?</h1>
-    <p class="lede">Digite uma pessoa, um deus, um evento histórico ou qualquer tema — a ferramenta busca em quatro acervos abertos (Wikidata, The Metropolitan Museum of Art, Art Institute of Chicago e Europeana) e mostra as obras encontradas, para você levar imagens de verdade para a sala de aula.</p>
+    <p class="lede">Digite uma pessoa, um deus, um evento histórico ou qualquer tema — a ferramenta busca em sete acervos abertos (Wikidata, Wikimedia Commons, The Metropolitan Museum of Art, Harvard Art Museums, Cleveland Museum of Art, Art Institute of Chicago e Europeana) e mostra as obras encontradas, para você levar imagens de verdade para a sala de aula.</p>
   </header>
 
   <form id="searchForm">
@@ -186,11 +186,16 @@
   </div>
 
   <details class="settings">
-    <summary>Configurações de acervo (chave da Europeana)</summary>
+    <summary>Configurações de acervo (chaves da Europeana e da Harvard)</summary>
     <div class="settings-body">
       <span>Chave da Europeana:</span>
       <input type="text" id="europeanaKey" value="creasette">
       <span>(chave pessoal — troque aqui se precisar rotacionar)</span>
+    </div>
+    <div class="settings-body">
+      <span>Chave da Harvard:</span>
+      <input type="text" id="harvardKey" placeholder="cole sua chave aqui" autocomplete="off">
+      <span>(fica salva só neste navegador)</span>
     </div>
   </details>
 
@@ -199,7 +204,7 @@
   <div id="sections"></div>
 
   <footer>
-    Dados via <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a>, <a href="https://metmuseum.github.io" target="_blank" rel="noopener">The Metropolitan Museum of Art</a>, <a href="https://api.artic.edu/docs/" target="_blank" rel="noopener">Art Institute of Chicago</a> e <a href="https://www.europeana.eu" target="_blank" rel="noopener">Europeana</a>. A "fama" mostrada na seção Wikidata é o número de edições da Wikipédia com um artigo sobre a obra — uma aproximação, não uma medida oficial de importância artística. A chave da Europeana usada aqui é uma chave pessoal de testes; para uso contínuo em maior escala, solicite uma chave de projeto.
+    Dados via <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a>, <a href="https://metmuseum.github.io" target="_blank" rel="noopener">The Metropolitan Museum of Art</a>, <a href="https://api.artic.edu/docs/" target="_blank" rel="noopener">Art Institute of Chicago</a>, <a href="https://harvardartmuseums.org/collections/api" target="_blank" rel="noopener">Harvard Art Museums</a>, <a href="https://openaccess-api.clevelandart.org" target="_blank" rel="noopener">Cleveland Museum of Art</a>, <a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a> e <a href="https://www.europeana.eu" target="_blank" rel="noopener">Europeana</a>. A "fama" mostrada na seção Wikidata é o número de edições da Wikipédia com um artigo sobre a obra — uma aproximação, não uma medida oficial de importância artística. A chave da Europeana usada aqui é uma chave pessoal de testes; para uso contínuo em maior escala, solicite uma chave de projeto.
   </footer>
 </div>
 
@@ -210,6 +215,13 @@ const btn = document.getElementById('searchBtn');
 const status = document.getElementById('status');
 const sections = document.getElementById('sections');
 const europeanaKeyInput = document.getElementById('europeanaKey');
+const harvardKeyInput = document.getElementById('harvardKey');
+
+// A chave da Harvard fica só no navegador de quem a digitou, não no código publicado.
+try{ harvardKeyInput.value = localStorage.getItem('harvardKey') || ''; } catch(e){}
+harvardKeyInput.addEventListener('input', () => {
+  try{ localStorage.setItem('harvardKey', harvardKeyInput.value.trim()); } catch(e){}
+});
 
 document.querySelectorAll('.examples button').forEach(b => {
   b.addEventListener('click', () => {
@@ -274,7 +286,7 @@ function makeCard({ title, imgUrl, metaParts, linkUrl, linkLabel, badgeText }){
   return card;
 }
 
-function createSection(id, titleText, badgeText){
+function createSection(id, titleText, badgeText, noteText){
   const section = el('div', 'source-section');
   section.id = id;
   const head = el('div', 'source-head');
@@ -290,6 +302,7 @@ function createSection(id, titleText, badgeText){
   right.appendChild(count);
   head.appendChild(right);
   section.appendChild(head);
+  if(noteText) section.appendChild(el('p', 'source-note', noteText));
   const grid = el('div', 'grid');
   grid.id = id + '-grid';
   section.appendChild(grid);
@@ -321,11 +334,50 @@ async function findWikidataEntity(term){
   return null;
 }
 
+async function fetchEnglishLabel(qid){
+  const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=labels&languages=en&format=json&origin=*`;
+  const res = await fetch(url);
+  if(!res.ok) return null;
+  const data = await res.json();
+  const labels = data.entities && data.entities[qid] && data.entities[qid].labels;
+  return labels && labels.en ? labels.en.value : null;
+}
+
+// Met, Harvard, Cleveland, Chicago e Europeana buscam em inglês. O Wikidata identifica o tema
+// digitado (ex.: "Licurgo de Esparta") e dá o nome em inglês ("Lycurgus of Sparta").
+async function resolveTheme(term){
+  try{
+    const entity = await findWikidataEntity(term);
+    if(!entity) return { entity: null, englishTerm: term };
+    const english = await fetchEnglishLabel(entity.id).catch(() => null);
+    return { entity, englishTerm: english || term };
+  } catch(err){
+    return { entity: undefined, englishTerm: term };
+  }
+}
+
+// Tipos de obra visual aceitos. Usar "qualquer subclasse de obra de arte" (wdt:P279* wd:Q838948)
+// estourava o limite de 60 s do Wikidata e ainda trazia filmes e óperas.
+const WIKIDATA_ART_TYPES = [
+  'Q3305213',  // pintura
+  'Q860861',   // escultura
+  'Q179700',   // estátua
+  'Q93184',    // desenho
+  'Q11060274', // estampa (gravura)
+  'Q134194',   // fresco
+  'Q133067',   // mosaico
+  'Q245117',   // baixo-relevo
+  'Q184296',   // tapeçaria
+  'Q18761202', // aquarela
+  'Q1473346'   // vitral
+];
+
 async function fetchWikidataArtworks(qid){
   const sparql = `
     SELECT ?item ?itemLabel ?image ?creatorLabel ?inception ?sitelinks WHERE {
-      ?item wdt:P180 wd:${qid}.
-      ?item wdt:P31/wdt:P279* wd:Q838948.
+      VALUES ?type { ${WIKIDATA_ART_TYPES.map(q => 'wd:' + q).join(' ')} }
+      ?item wdt:P180 wd:${qid};
+            wdt:P31 ?type.
       OPTIONAL { ?item wdt:P18 ?image. }
       OPTIONAL { ?item wdt:P170 ?creator. }
       OPTIONAL { ?item wdt:P571 ?inception. }
@@ -333,7 +385,7 @@ async function fetchWikidataArtworks(qid){
       SERVICE wikibase:label { bd:serviceParam wikibase:language "pt,en". }
     }
     ORDER BY DESC(?sitelinks)
-    LIMIT 30
+    LIMIT 60
   `;
   const url = `https://query.wikidata.org/sparql?query=${encodeURIComponent(sparql)}&format=json`;
   const res = await fetch(url, { headers: { 'Accept': 'application/sparql-results+json' } });
@@ -348,21 +400,30 @@ function yearFromISO(iso){
   return String(yearNum);
 }
 
-async function runWikidata(term){
+// entity: item já identificado por resolveTheme (null = não encontrado; undefined = a consulta falhou).
+async function runWikidata(term, entity){
   const id = 'src-wikidata';
   createSection(id, 'Wikidata', 'catálogo aberto');
   try{
-    const entity = await findWikidataEntity(term);
+    if(entity === undefined) throw new Error('wikidata search');
     if(!entity){
       finishSection(id, 0, `Não encontramos nenhum item no Wikidata para "${term}".`);
       return;
     }
     document.querySelector(`#${id} h2`).textContent = `Wikidata — obras que representam ${entity.label}`;
-    const rows = await fetchWikidataArtworks(entity.id);
+    // Uma obra com vários autores ou imagens vem em várias linhas: fica só a primeira de cada.
+    const seen = new Set();
+    const rows = (await fetchWikidataArtworks(entity.id)).filter(row => {
+      if(seen.has(row.item.value)) return false;
+      seen.add(row.item.value);
+      return true;
+    }).slice(0, 30);
     const grid = document.getElementById(id + '-grid');
     for(const row of rows){
-      const title = row.itemLabel ? row.itemLabel.value : 'Sem título';
-      const creator = row.creatorLabel ? row.creatorLabel.value : null;
+      // Sem nome em pt/en, o Wikidata devolve o código do item (ex.: "Q107123104").
+      const title = row.itemLabel && !/^Q\d+$/.test(row.itemLabel.value) ? row.itemLabel.value : 'Sem título';
+      // Autor desconhecido vem como endereço técnico (".well-known/genid"), não como nome.
+      const creator = row.creatorLabel && !row.creatorLabel.value.startsWith('http') ? row.creatorLabel.value : null;
       const date = row.inception ? yearFromISO(row.inception.value) : null;
       const sitelinks = row.sitelinks ? parseInt(row.sitelinks.value, 10) : 0;
       const imgUrl = row.image ? row.image.value + '?width=400' : null;
@@ -382,9 +443,9 @@ async function runWikidata(term){
 }
 
 // ---------- The Met ----------
-async function runMet(term){
+async function runMet(term, note){
   const id = 'src-met';
-  createSection(id, 'The Metropolitan Museum of Art', 'Nova York — sem chave necessária');
+  createSection(id, 'The Metropolitan Museum of Art', 'Nova York — sem chave necessária', note);
   try{
     const searchUrl = `https://collectionapi.metmuseum.org/public/collection/v1.1/search?q=${encodeURIComponent(term)}&hasImages=true&limit=16`;
     const res = await fetch(searchUrl);
@@ -422,9 +483,9 @@ async function runMet(term){
 }
 
 // ---------- Art Institute of Chicago ----------
-async function runAIC(term){
+async function runAIC(term, note){
   const id = 'src-aic';
-  createSection(id, 'Art Institute of Chicago', 'sem chave necessária');
+  createSection(id, 'Art Institute of Chicago', 'sem chave necessária', note);
   try{
     const fields = 'id,title,artist_display,date_display,image_id,is_public_domain';
     const url = `https://api.artic.edu/api/v1/artworks/search?q=${encodeURIComponent(term)}&fields=${fields}&limit=16`;
@@ -450,14 +511,161 @@ async function runAIC(term){
     }
     finishSection(id, count, `Não encontramos obras com imagem no Art Institute of Chicago para "${term}".`);
   } catch(err){
-    finishSection(id, 0, 'Não foi possível consultar o Art Institute of Chicago agora.');
+    // O Cloudflare do museu bloqueia a verificação prévia (preflight) que o navegador faz por causa do AIC-User-Agent.
+    finishSection(id, 0, 'No momento, o Art Institute of Chicago está bloqueando consultas feitas direto do navegador (proteção anti-robô do museu). As obras continuam disponíveis em artic.edu.');
+  }
+}
+
+// ---------- Harvard Art Museums ----------
+async function runHarvard(term, note){
+  const id = 'src-harvard';
+  createSection(id, 'Harvard Art Museums', 'Cambridge, EUA', note);
+  const key = (harvardKeyInput.value || '').trim();
+  if(!key){
+    finishSection(id, 0, 'Nenhuma chave da Harvard configurada. Adicione em "Configurações de acervo".');
+    return;
+  }
+  try{
+    const fields = 'id,title,people,dated,primaryimageurl,url,imagepermissionlevel,division';
+    const url = `https://api.harvardartmuseums.org/object?apikey=${encodeURIComponent(key)}&keyword=${encodeURIComponent(term)}&hasimage=1&size=16&fields=${fields}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if(data.error){
+      finishSection(id, 0, `A Harvard recusou a consulta (${data.error}).`);
+      return;
+    }
+    const grid = document.getElementById(id + '-grid');
+    let count = 0;
+    for(const item of (data.records || [])){
+      // imagepermissionlevel 0 = imagem pode ser exibida; acima disso o museu restringe a exibição.
+      if(!item.primaryimageurl || item.imagepermissionlevel !== 0) continue;
+      const metaParts = [];
+      if(item.people && item.people[0] && item.people[0].name) metaParts.push(item.people[0].name);
+      if(item.dated) metaParts.push(item.dated);
+      grid.appendChild(makeCard({
+        title: item.title,
+        imgUrl: item.primaryimageurl + '?width=400',
+        metaParts,
+        linkUrl: item.url,
+        linkLabel: 'ver na Harvard',
+        badgeText: item.division || null
+      }));
+      count++;
+    }
+    finishSection(id, count, `Não encontramos obras com imagem nos Harvard Art Museums para "${term}".`);
+  } catch(err){
+    finishSection(id, 0, 'Não foi possível consultar os Harvard Art Museums agora.');
+  }
+}
+
+// ---------- Cleveland Museum of Art ----------
+async function runCleveland(term, note){
+  const id = 'src-cleveland';
+  createSection(id, 'Cleveland Museum of Art', 'sem chave necessária', note);
+  try{
+    // O cache do Cleveland ignora a origem: uma resposta guardada sem CORS bloqueia o navegador.
+    // O parâmetro "app" (ignorado pela API) dá às buscas do site entradas próprias no cache.
+    const url = `https://openaccess-api.clevelandart.org/api/artworks/?q=${encodeURIComponent(term)}&has_image=1&limit=16&app=achado`;
+    const res = await fetch(url);
+    if(!res.ok) throw new Error('cleveland search');
+    const data = await res.json();
+    const grid = document.getElementById(id + '-grid');
+    let count = 0;
+    for(const item of (data.data || [])){
+      const imgUrl = item.images && item.images.web ? item.images.web.url : null;
+      if(!imgUrl) continue;
+      const metaParts = [];
+      if(item.creators && item.creators[0] && item.creators[0].description) metaParts.push(item.creators[0].description);
+      if(item.creation_date) metaParts.push(item.creation_date);
+      grid.appendChild(makeCard({
+        title: item.title,
+        imgUrl, metaParts,
+        linkUrl: item.url,
+        linkLabel: 'ver no Cleveland Museum',
+        badgeText: item.share_license_status === 'CC0' ? 'domínio público' : (item.department || null)
+      }));
+      count++;
+    }
+    finishSection(id, count, `Não encontramos obras com imagem no Cleveland Museum of Art para "${term}".`);
+  } catch(err){
+    finishSection(id, 0, 'Não foi possível consultar o Cleveland Museum of Art agora.');
+  }
+}
+
+// ---------- Wikimedia Commons ----------
+// Os metadados do Commons vêm em HTML; aqui fica só o texto.
+function stripHtml(html){
+  if(!html) return '';
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('[style*="display: none"], [style*="display:none"]').forEach(n => n.remove());
+  return doc.body.textContent.replace(/\s+/g, ' ').trim();
+}
+
+const ART_CATEGORY_PATTERN = /\b(?:paintings?|sculptures?|drawings?|prints?|etchings?|engravings?|lithographs?|woodcuts?|frescos?|frescoes?|mosaics?|tapestr(?:y|ies)|statues?|reliefs?|altarpieces?|artworks?|works of art|ceramics?|pottery|watercolou?rs?|miniatures?|stained glass|decorative arts?|jewel(?:ry|lery)|textiles?|embroidery|calligraphy|carpets?|rugs?)\b/i;
+
+function hasArtCategory(categories){
+  return stripHtml(categories).split('|').some(category => ART_CATEGORY_PATTERN.test(category));
+}
+
+async function searchCommons(query){
+  const params = new URLSearchParams({
+    action: 'query', format: 'json', origin: '*',
+    generator: 'search', gsrsearch: `${query} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '50',
+    prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: '400',
+    iiextmetadatafilter: 'ObjectName|Artist|DateTimeOriginal|LicenseShortName|Categories'
+  });
+  const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`);
+  if(!res.ok) throw new Error('commons search');
+  const data = await res.json();
+  if(data.error) throw new Error('commons search');
+  return Object.values((data.query && data.query.pages) || {}).sort((a, b) => a.index - b.index);
+}
+
+async function runCommons(term){
+  const id = 'src-commons';
+  createSection(id, 'Wikimedia Commons', 'obras e técnicas artísticas', 'Filtro pelas categorias artísticas cadastradas no Commons; arquivos sem essa classificação podem não aparecer.');
+  try{
+    // Temas como "Jupiter" trazem sobretudo fotos (do planeta, por exemplo); a busca com "painting"
+    // puxa as pinturas para o topo, e a busca simples mantém esculturas, gravuras e outras técnicas.
+    const results = await Promise.allSettled([searchCommons(`${term} painting`), searchCommons(term)]);
+    if(results.every(r => r.status === 'rejected')) throw new Error('commons search');
+    const seen = new Set();
+    const pages = results.flatMap(r => r.status === 'fulfilled' ? r.value : [])
+      .filter(page => !seen.has(page.pageid) && seen.add(page.pageid));
+    const grid = document.getElementById(id + '-grid');
+    let count = 0;
+    for(const page of pages){
+      const info = page.imageinfo && page.imageinfo[0];
+      if(!info || !info.thumburl) continue;
+      const meta = info.extmetadata || {};
+      if(!hasArtCategory(meta.Categories && meta.Categories.value)) continue;
+      const title = stripHtml(meta.ObjectName && meta.ObjectName.value) || page.title.replace(/^File:/, '').replace(/\.[^.]+$/, '');
+      const metaParts = [];
+      const artist = stripHtml(meta.Artist && meta.Artist.value);
+      const date = stripHtml(meta.DateTimeOriginal && meta.DateTimeOriginal.value);
+      if(artist) metaParts.push(artist);
+      if(date) metaParts.push(date);
+      grid.appendChild(makeCard({
+        title,
+        imgUrl: info.thumburl,
+        metaParts,
+        linkUrl: info.descriptionurl,
+        linkLabel: 'ver no Wikimedia Commons',
+        badgeText: meta.LicenseShortName ? stripHtml(meta.LicenseShortName.value) : null
+      }));
+      count++;
+      if(count === 16) break;
+    }
+    finishSection(id, count, `Não encontramos arquivos classificados em categorias artísticas no Wikimedia Commons para "${term}".`);
+  } catch(err){
+    finishSection(id, 0, 'Não foi possível consultar o Wikimedia Commons agora.');
   }
 }
 
 // ---------- Europeana ----------
-async function runEuropeana(term){
+async function runEuropeana(term, note){
   const id = 'src-europeana';
-  createSection(id, 'Europeana', 'acervos europeus');
+  createSection(id, 'Europeana', 'acervos europeus', note);
   const key = (europeanaKeyInput.value || '').trim();
   if(!key){
     finishSection(id, 0, 'Nenhuma chave da Europeana configurada.');
@@ -497,12 +705,18 @@ async function runEuropeana(term){
 async function doSearch(term){
   sections.innerHTML = '';
   btn.disabled = true;
-  setStatus(`Buscando "${term}" nos três acervos...`, false);
+  setStatus(`Identificando o tema "${term}"...`, false);
+  const { entity, englishTerm } = await resolveTheme(term);
+  const note = englishTerm.toLowerCase() !== term.toLowerCase() ? `Buscado em inglês como "${englishTerm}".` : null;
+  setStatus(`Buscando "${term}" nos sete acervos...`, false);
   await Promise.allSettled([
-    runWikidata(term),
-    runMet(term),
-    runAIC(term),
-    runEuropeana(term)
+    runWikidata(term, entity),
+    runCommons(term),
+    runMet(englishTerm, note),
+    runHarvard(englishTerm, note),
+    runCleveland(englishTerm, note),
+    runAIC(englishTerm, note),
+    runEuropeana(englishTerm, note)
   ]);
   setStatus('', false);
   btn.disabled = false;
